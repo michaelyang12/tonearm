@@ -1,0 +1,11 @@
+/tonearm
+/dist/
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+.claude/settings.local.json
+# Never commit Soloist binaries (not redistributable) or API keys.
+/soloist
+/bin/
+soloist-api-key
