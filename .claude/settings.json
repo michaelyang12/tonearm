@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tonearm:*)"
+    ],
+    "ask": [
+      "Bash(tonearm service install:*)",
+      "Bash(tonearm service uninstall:*)",
+      "Bash(tonearm config set:*)",
+      "Bash(tonearm config unset:*)"
+    ]
+  }
+}
