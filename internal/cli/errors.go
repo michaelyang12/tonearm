@@ -11,6 +11,8 @@ import (
 	"github.com/michaelyang12/tonearm/internal/config"
 	"github.com/michaelyang12/tonearm/internal/soloist"
 	"github.com/michaelyang12/tonearm/internal/spindle"
+	"github.com/michaelyang12/tonearm/internal/station"
+	"github.com/michaelyang12/tonearm/internal/store"
 )
 
 // Exit codes, matching spindle's so an agent handles both the same way.
@@ -87,6 +89,15 @@ func explain(err error) errorJSON {
 	case errors.Is(err, soloist.ErrNotRunning):
 		out.Fix = "tonearm daemon"
 		out.Note = "or, if it is installed as a service: systemctl --user start tonearm"
+		out.Code = exitNotFound
+	case errors.Is(err, soloist.ErrNotLoggedIn):
+		out.Note = "open Spotify on a phone or computer on this network and pick the tonearm device once; the login is stored"
+		out.Code = exitAuth
+	case errors.Is(err, store.ErrNoStation):
+		out.Fix = "tonearm station ls"
+		out.Code = exitNotFound
+	case errors.Is(err, station.ErrNoClaude):
+		out.Fix = "tonearm config set claude_path <path to claude>"
 		out.Code = exitNotFound
 	case errors.Is(err, spindle.ErrNotInstalled):
 		out.Fix = spindle.InstallHint

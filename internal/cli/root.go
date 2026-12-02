@@ -176,6 +176,9 @@ Agents: tonearm help agents.`,
 		a.playCmd(),
 		a.nowCmd(),
 		a.queueCmd(),
+		a.stationCmd(),
+		a.stopCmd(),
+		a.historyCmd(),
 		a.serviceCmd(),
 	)
 	root.AddCommand(a.controlCmds()...)

@@ -22,7 +22,9 @@ const unitName = "tonearm.service"
 // unitFile is the systemd user unit. Exit 4 (expired build, missing key)
 // and 75 (another daemon holds the lock) need a person, so systemd does
 // not restart on them.
-func unitFile(exe string) string {
+// The unit carries the PATH of whoever installed it: systemd's default
+// lacks ~/go/bin and ~/.local/bin, where spindle and claude usually live.
+func unitFile(exe, path string) string {
 	return fmt.Sprintf(`[Unit]
 Description=tonearm jukebox daemon (Spotify Soloist)
 Documentation=https://github.com/michaelyang12/tonearm
@@ -31,13 +33,14 @@ Wants=pipewire.service
 
 [Service]
 ExecStart=%s daemon
+Environment=PATH=%s
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=%d %d
 
 [Install]
 WantedBy=default.target
-`, exe, exitAuth, exitTryLater)
+`, exe, path, exitAuth, exitTryLater)
 }
 
 func (a *app) unitPath() (string, error) {
@@ -103,7 +106,7 @@ func (a *app) serviceInstallCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := fsutil.WriteFileAtomic(path, []byte(unitFile(exe)), 0o644); err != nil {
+			if err := fsutil.WriteFileAtomic(path, []byte(unitFile(exe, os.Getenv("PATH"))), 0o644); err != nil {
 				return err
 			}
 			for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", unitName}, {"restart", unitName}} {

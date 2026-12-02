@@ -203,3 +203,26 @@ func (c *Client) wait(ctx context.Context, match func(Event) bool) (Event, error
 		}
 	}
 }
+
+// Exec connects to the Soloist whose data directory is dataDir, runs cmds
+// in order and disconnects. It needs Soloist to be logged in.
+func Exec(ctx context.Context, dataDir string, cmds ...Command) error {
+	ep, err := Endpoint(dataDir)
+	if err != nil {
+		return err
+	}
+	c, err := Dial(ctx, ep)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if !c.LoggedIn() {
+		return ErrNotLoggedIn
+	}
+	for _, cmd := range cmds {
+		if err := c.Do(ctx, cmd); err != nil {
+			return err
+		}
+	}
+	return nil
+}

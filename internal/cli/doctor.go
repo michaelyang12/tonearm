@@ -13,6 +13,7 @@ import (
 
 	"github.com/michaelyang12/tonearm/internal/config"
 	"github.com/michaelyang12/tonearm/internal/soloist"
+	"github.com/michaelyang12/tonearm/internal/station"
 )
 
 type checkStatus string
@@ -48,6 +49,7 @@ func (a *app) doctorCmd() *cobra.Command {
 				a.checkSpindle(ctx),
 				a.checkSoloist(ctx, cfg),
 				a.checkAPIKey(),
+				checkClaude(cfg),
 				checkAudio(ctx),
 				a.checkDaemon(),
 			}
@@ -186,4 +188,18 @@ func cmpOr(s, def string) string {
 		return def
 	}
 	return s
+}
+
+// checkClaude only warns: playing music works without it; station refills
+// do not.
+func checkClaude(cfg config.Config) check {
+	c := check{Name: "claude"}
+	p, err := station.LocateClaude(cfg.ClaudePath)
+	if err != nil {
+		c.Status, c.Detail = statusWarn, "not found: stations cannot refill"
+		c.Fix = "tonearm config set claude_path <path to claude>"
+		return c
+	}
+	c.Status, c.Detail = statusOK, fmt.Sprintf("%s (refills use %s, up to $%.2f each)", p, cfg.Model(), cfg.RefillBudget())
+	return c
 }

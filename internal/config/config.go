@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/michaelyang12/tonearm/internal/fsutil"
@@ -68,7 +69,25 @@ type Config struct {
 	SoloistPath string `json:"soloist_path,omitempty"`
 	SpindlePath string `json:"spindle_path,omitempty"`
 	DeviceName  string `json:"device_name,omitempty"`
+	// Station refills run claude -p.
+	ClaudePath       string  `json:"claude_path,omitempty"`
+	RefillModel      string  `json:"refill_model,omitempty"`
+	RefillBudgetUSD  float64 `json:"refill_budget_usd,omitempty"`
+	StationBudgetUSD float64 `json:"station_budget_usd,omitempty"`
+	DailyBudgetUSD   float64 `json:"daily_budget_usd,omitempty"`
+	StationHours     float64 `json:"station_hours,omitempty"`
+	// LogRemotePlays also records what other devices of the account play.
+	LogRemotePlays bool `json:"log_remote_plays,omitempty"`
 }
+
+// Defaults for the refill and budget keys.
+const (
+	DefaultRefillModel      = "sonnet"
+	DefaultRefillBudgetUSD  = 0.30
+	DefaultStationBudgetUSD = 2.00
+	DefaultDailyBudgetUSD   = 5.00
+	DefaultStationHours     = 4.0
+)
 
 type Key struct {
 	Name string
@@ -80,6 +99,13 @@ var Keys = []Key{
 	{Name: "soloist_path", Env: "TONEARM_SOLOIST_PATH", Help: "Path to the soloist binary (default: soloist on PATH, then <data dir>/bin/soloist)"},
 	{Name: "spindle_path", Env: "TONEARM_SPINDLE_PATH", Help: "Path to the spindle binary (default: spindle on PATH)"},
 	{Name: "device_name", Env: "TONEARM_DEVICE_NAME", Help: "Spotify Connect device name (default " + DefaultDeviceName + ")"},
+	{Name: "claude_path", Env: "TONEARM_CLAUDE_PATH", Help: "Path to the claude CLI used for station refills (default: claude on PATH)"},
+	{Name: "refill_model", Env: "TONEARM_REFILL_MODEL", Help: "Model for station refills (default " + DefaultRefillModel + ")"},
+	{Name: "refill_budget_usd", Env: "TONEARM_REFILL_BUDGET_USD", Help: "Most one refill may spend, in USD (default 0.30)"},
+	{Name: "station_budget_usd", Env: "TONEARM_STATION_BUDGET_USD", Help: "Refill spend after which a station stops, in USD (default 2.00; station start --budget overrides)"},
+	{Name: "daily_budget_usd", Env: "TONEARM_DAILY_BUDGET_USD", Help: "Refill spend per day across stations, in USD (default 5.00)"},
+	{Name: "station_hours", Env: "TONEARM_STATION_HOURS", Help: "Hours after which a station stops (default 4; station start --hours overrides)"},
+	{Name: "log_remote_plays", Env: "TONEARM_LOG_REMOTE_PLAYS", Help: "true to record what your other Spotify devices play too (default false)"},
 }
 
 func KeyNames() []string {
@@ -139,6 +165,12 @@ func Save(p Paths, c Config) error {
 }
 
 func (c Config) Get(name string) (string, error) {
+	num := func(f float64) string {
+		if f == 0 {
+			return ""
+		}
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
 	switch name {
 	case "soloist_path":
 		return c.SoloistPath, nil
@@ -146,6 +178,23 @@ func (c Config) Get(name string) (string, error) {
 		return c.SpindlePath, nil
 	case "device_name":
 		return c.DeviceName, nil
+	case "claude_path":
+		return c.ClaudePath, nil
+	case "refill_model":
+		return c.RefillModel, nil
+	case "refill_budget_usd":
+		return num(c.RefillBudgetUSD), nil
+	case "station_budget_usd":
+		return num(c.StationBudgetUSD), nil
+	case "daily_budget_usd":
+		return num(c.DailyBudgetUSD), nil
+	case "station_hours":
+		return num(c.StationHours), nil
+	case "log_remote_plays":
+		if c.LogRemotePlays {
+			return "true", nil
+		}
+		return "", nil
 	}
 	return "", unknownKey(name)
 }
@@ -160,11 +209,62 @@ func (c Config) With(name, value string) (Config, error) {
 		c.SpindlePath = value
 	case "device_name":
 		c.DeviceName = value
+	case "claude_path":
+		c.ClaudePath = value
+	case "refill_model":
+		c.RefillModel = value
+	case "refill_budget_usd", "station_budget_usd", "daily_budget_usd", "station_hours":
+		f := 0.0
+		if value != "" {
+			var err error
+			if f, err = strconv.ParseFloat(value, 64); err != nil || f <= 0 {
+				return c, fmt.Errorf("%s must be a positive number, got %q", name, value)
+			}
+		}
+		switch name {
+		case "refill_budget_usd":
+			c.RefillBudgetUSD = f
+		case "station_budget_usd":
+			c.StationBudgetUSD = f
+		case "daily_budget_usd":
+			c.DailyBudgetUSD = f
+		default:
+			c.StationHours = f
+		}
+	case "log_remote_plays":
+		b := false
+		if value != "" {
+			var err error
+			if b, err = strconv.ParseBool(value); err != nil {
+				return c, fmt.Errorf("log_remote_plays must be true or false, got %q", value)
+			}
+		}
+		c.LogRemotePlays = b
 	default:
 		return c, unknownKey(name)
 	}
 	return c, nil
 }
+
+func orDefault(v, def float64) float64 {
+	if v > 0 {
+		return v
+	}
+	return def
+}
+
+func (c Config) Model() string {
+	if c.RefillModel == "" {
+		return DefaultRefillModel
+	}
+	return c.RefillModel
+}
+func (c Config) RefillBudget() float64 { return orDefault(c.RefillBudgetUSD, DefaultRefillBudgetUSD) }
+func (c Config) StationBudget() float64 {
+	return orDefault(c.StationBudgetUSD, DefaultStationBudgetUSD)
+}
+func (c Config) DailyBudget() float64 { return orDefault(c.DailyBudgetUSD, DefaultDailyBudgetUSD) }
+func (c Config) Hours() float64       { return orDefault(c.StationHours, DefaultStationHours) }
 
 func (c Config) Device() string {
 	if c.DeviceName == "" {

@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/michaelyang12/tonearm/internal/soloist"
+	"github.com/michaelyang12/tonearm/internal/store"
 )
 
 func (a *app) playCmd() *cobra.Command {
@@ -193,7 +194,7 @@ func (a *app) recordQueued(uris []string, reason string) {
 	if err != nil {
 		return
 	}
-	db.RecordQueued(uris, reason, 0)
+	db.RecordQueued(store.URIsOnly(uris), reason, 0)
 }
 
 func orEmpty(s []string) []string {
