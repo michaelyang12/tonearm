@@ -15,16 +15,21 @@ func (a *app) playCmd() *cobra.Command {
 	var playlist, album string
 	var shuffle bool
 	cmd := &cobra.Command{
-		Use:   "play [<uri | URL | \"artist - title\">...]",
+		Use:   "play [<uri | URL | song>...]",
 		Short: "Play a track, album, playlist or episode here; extra tracks are queued after it",
 		Long: `Plays the first item and queues the rest (queued items must be tracks).
-Items are Spotify URIs, open.spotify.com URLs, or "artist - title", which
-spindle resolves. --playlist and --album look up one of yours by name.
+Items are Spotify URIs, open.spotify.com URLs, or songs by name. A name is
+looked up in your library first (spindle find: free, words in any order,
+"blissed monsune" works). A song outside your library must be written
+"artist - title", in that order: spindle resolve then searches Spotify,
+which spends its small shared quota. --playlist and --album look up one of
+yours by name.
 With no arguments and no flags, resumes playback.
 
 Takes over playback from whatever device was playing.`,
 		Example: `  tonearm play spotify:track:6Ga9n1uOhK1T1F1oTeNFMw
   tonearm play "Bonobo - Kerala" "Khruangbin - Maria También"
+  tonearm play "kerala bonobo"
   tonearm play --playlist "Sunday Slow" --shuffle`,
 		RunE: func(c *cobra.Command, args []string) error {
 			ctx := c.Context()
@@ -92,7 +97,9 @@ func (a *app) playTargets(ctx context.Context, args []string, playlist, album st
 	return append(uris, resolved...), nil
 }
 
-// argsToURIs keeps URIs and URLs and resolves the rest in one spindle call.
+// argsToURIs keeps URIs and URLs, finds names in the library (free, any word
+// order), and resolves what is left in one spindle resolve call, which can
+// spend Spotify quota.
 func (a *app) argsToURIs(ctx context.Context, args []string) ([]string, error) {
 	out := make([]string, len(args))
 	var queries []string
@@ -102,8 +109,21 @@ func (a *app) argsToURIs(ctx context.Context, args []string) ([]string, error) {
 			out[i] = u
 			continue
 		}
+		u, found, err := a.findLibraryTrack(ctx, arg)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			out[i] = u
+			continue
+		}
 		if !strings.Contains(arg, " - ") {
-			return nil, &cliError{err: fmt.Errorf("%q is not a Spotify URI, URL or \"artist - title\"", arg), fix: "tonearm play --help", code: exitUsage}
+			return nil, &cliError{
+				err:  fmt.Errorf("no track in your library matches %q", arg),
+				fix:  `tonearm play "<artist> - <title>"`,
+				note: `for a song outside your library, write "artist - title" in that order, or pass a Spotify URI or link`,
+				code: exitNotFound,
+			}
 		}
 		queries = append(queries, arg)
 		at = append(at, i)
@@ -154,7 +174,7 @@ func (a *app) queueCmd() *cobra.Command {
 	}
 	ls.Flags().IntVar(&limit, "limit", 20, "how many upcoming tracks (0 for all)")
 	add := &cobra.Command{
-		Use:   "add <track uri | URL | \"artist - title\">...",
+		Use:   "add <track uri | URL | song>...",
 		Short: "Add tracks to the end of the queue",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(c *cobra.Command, args []string) error {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -51,9 +52,11 @@ func (c CLI) bin() (string, error) {
 	return p, nil
 }
 
-// Run runs spindle with args and returns stdout. Failures come back as
-// *Error, decoded from spindle's --json error envelope when present.
-func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
+// run runs spindle with args and returns stdout. Failures come back as
+// *Error, decoded from spindle's --json error envelope when present. It is
+// unexported on purpose: tonearm reads spindle only through JSON, never its
+// tables, whose layout is for people and can change.
+func (c CLI) run(ctx context.Context, args ...string) ([]byte, error) {
 	bin, err := c.bin()
 	if err != nil {
 		return nil, err
@@ -76,9 +79,10 @@ func (c CLI) Run(ctx context.Context, args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-// JSON runs spindle with args plus --json and decodes stdout into v.
+// JSON runs spindle with args plus --json and decodes stdout into v. It is
+// how tonearm reads anything from spindle.
 func (c CLI) JSON(ctx context.Context, v any, args ...string) error {
-	out, err := c.Run(ctx, append(args, "--json")...)
+	out, err := c.run(ctx, append(slices.Clip(args), "--json")...)
 	if err != nil {
 		return err
 	}
@@ -90,7 +94,7 @@ func (c CLI) JSON(ctx context.Context, v any, args ...string) error {
 
 // Version returns spindle's version string.
 func (c CLI) Version(ctx context.Context) (string, error) {
-	out, err := c.Run(ctx, "--version")
+	out, err := c.run(ctx, "--version")
 	if err != nil {
 		return "", err
 	}

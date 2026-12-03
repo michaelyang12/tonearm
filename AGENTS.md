@@ -37,9 +37,8 @@ user asked for music.
   is what they asked for; mention it if they seemed to be listening
   elsewhere (`tonearm now` shows "on this device: no").
 - Pass tonearm track URIs, not names: find them as "Finding a track" says.
-  `tonearm play "Artist - Title"` is for people typing at a terminal; it
-  goes through `spindle resolve`, which can spend Spotify quota on a track
-  the library already has.
+  `tonearm play <song>` by name is for people typing at a terminal: it
+  tries the library, then `spindle resolve`, and cannot search the web.
 
 ## Finding a track
 

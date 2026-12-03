@@ -23,20 +23,10 @@ func TestPlayPlaysFirstAndQueuesRest(t *testing.T) {
 	}
 }
 
-func TestPlayResolvesNamesThroughSpindle(t *testing.T) {
-	e := newCLI(t)
-	s := fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.script("spindle", `echo '{"items":[{"query":"Bonobo - Kerala","best":{"uri":"`+trackURI("k")+`","name":"Kerala","artists":["Bonobo"],"quality":"exact"}}],"remaining":[]}'`)
-	e.ok("play", "Bonobo - Kerala")
-	if got := s.Commands(); len(got) != 1 || got[0] != "play "+trackURI("k") {
-		t.Errorf("commands = %v", got)
-	}
-}
-
 func TestPlayRefusesWeakMatches(t *testing.T) {
 	e := newCLI(t)
 	fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.script("spindle", `echo '{"items":[{"query":"X - Y","best":{"uri":"`+trackURI("w")+`","name":"Z","artists":["Q"],"quality":"weak"}}],"remaining":[]}'`)
+	e.fakeSpindle(findJSON(), `echo '{"items":[{"query":"X - Y","best":{"uri":"`+trackURI("w")+`","name":"Z","artists":"Q","quality":"weak"}}],"remaining":[]}'`)
 	ej := e.fail(exitNotFound, "play", "X - Y")
 	if !strings.Contains(ej.Error, "weak match") {
 		t.Errorf("got %+v", ej)

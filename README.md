@@ -7,7 +7,7 @@ been into", and it plays on a speaker attached to a headless machine.
 ```
  you / Claude ──► tonearm ──(local WebSocket)──► Spotify Soloist ──► speaker
                     │
-                    └──► spindle (your library, taste, "artist - title" → URI)
+                    └──► spindle (your library, taste, song name → URI)
 ```
 
 - **[spindle](https://github.com/michaelyang12/spindle)** keeps your Spotify
@@ -71,7 +71,8 @@ To run without systemd, use `tonearm daemon` in a terminal instead of
 ## Usage
 
 ```sh
-tonearm play "Bonobo - Kerala"                  # resolved through spindle
+tonearm play "kerala bonobo"                    # your library first, any word order
+tonearm play "Bonobo - Kerala"                  # outside it: "artist - title", via spindle resolve
 tonearm play spotify:album:<id>
 tonearm play --playlist "Sunday Slow" --shuffle # one of your playlists, by name
 tonearm play <uri> <uri> <uri>                  # first plays, the rest are queued

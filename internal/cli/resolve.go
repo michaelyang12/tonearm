@@ -43,10 +43,10 @@ type resolveResult struct {
 	Items []struct {
 		Query string `json:"query"`
 		Best  *struct {
-			URI     string   `json:"uri"`
-			Name    string   `json:"name"`
-			Artists []string `json:"artists"`
-			Quality string   `json:"quality"`
+			URI     string `json:"uri"`
+			Name    string `json:"name"`
+			Artists string `json:"artists"` // spindle joins credits with ", "
+			Quality string `json:"quality"`
 		} `json:"best"`
 	} `json:"items"`
 	Remaining []string `json:"remaining"`
@@ -61,6 +61,10 @@ func (a *app) resolveTracks(ctx context.Context, queries []string) ([]string, er
 	}
 	var res resolveResult
 	if err := sp.JSON(ctx, &res, append([]string{"resolve"}, queries...)...); err != nil {
+		var se *spindle.Error
+		if errors.As(err, &se) {
+			return nil, withFix(fmt.Errorf("%w; %s", err, readAsAll(queries)), se.Fix, se.Note, se.ExitCode)
+		}
 		return nil, err
 	}
 	byQuery := map[string]string{}
@@ -68,9 +72,9 @@ func (a *app) resolveTracks(ctx context.Context, queries []string) ([]string, er
 	for _, it := range res.Items {
 		switch {
 		case it.Best == nil:
-			problems = append(problems, fmt.Sprintf("%q: no match", it.Query))
+			problems = append(problems, fmt.Sprintf("%q: no match (%s)", it.Query, readAs(it.Query)))
 		case it.Best.Quality == "weak":
-			problems = append(problems, fmt.Sprintf("%q: only a weak match (%s - %s)", it.Query, strings.Join(it.Best.Artists, ", "), it.Best.Name))
+			problems = append(problems, fmt.Sprintf("%q: only a weak match (%s - %s; %s)", it.Query, it.Best.Artists, it.Best.Name, readAs(it.Query)))
 		default:
 			byQuery[it.Query] = it.Best.URI
 		}
@@ -81,7 +85,7 @@ func (a *app) resolveTracks(ctx context.Context, queries []string) ([]string, er
 	if len(problems) > 0 {
 		return nil, withFix(errors.New("could not resolve: "+strings.Join(problems, "; ")),
 			"spindle resolve "+shellQuote(queries[0])+" --json",
-			"check the spelling as \"Artist - Title\", or pass a spotify:track: URI", exitNotFound)
+			"write \"Artist - Title\" in that order, or pass a spotify:track: URI", exitNotFound)
 	}
 	uris := make([]string, 0, len(queries))
 	for _, q := range queries {
