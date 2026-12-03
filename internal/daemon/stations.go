@@ -250,7 +250,7 @@ func (m *manager) runRefill(ctx context.Context, st store.Station, budget float6
 		pendingURIs[i] = q.URI
 		recent = append(recent, q.Artist)
 	}
-	prompt := station.Prompt(spec, station.History{Plays: plays, Pending: pendingURIs, Used: len(used)}, station.RefillSize)
+	prompt := station.Prompt(spec, station.History{Plays: plays, Pending: pendingURIs, Used: len(used)}, station.RefillSize, m.d.TrackLookup)
 	res, err := m.d.Refill(ctx, prompt, budget)
 	out.costUSD = res.CostUSD
 	if err != nil {

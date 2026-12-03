@@ -38,7 +38,7 @@ runs at a time.`,
 			if err != nil {
 				return err
 			}
-			d := &daemon.Daemon{Paths: a.paths, Cfg: cfg, DB: db, Output: a.stderr, Logf: a.logf, Now: a.now}
+			d := &daemon.Daemon{Paths: a.paths, Cfg: cfg, DB: db, Output: a.stderr, Logf: a.logf, Now: a.now, TrackLookup: a.docs.TrackLookup}
 			err = d.Run(cmd.Context(), key, bin)
 			if errors.Is(err, daemon.ErrRunning) {
 				return withFix(err, "tonearm doctor", "", exitTryLater)

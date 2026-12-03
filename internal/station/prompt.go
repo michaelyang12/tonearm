@@ -19,8 +19,10 @@ type History struct {
 }
 
 // Prompt is the instruction for one refill. The model reads the user's
-// taste through spindle and answers in RefillSchema.
-func Prompt(s Spec, h History, n int) string {
+// taste through spindle, picks new music from its own knowledge and the
+// web, finds URIs as lookup (AGENTS.md's "Finding a track") says, and
+// answers in RefillSchema.
+func Prompt(s Spec, h History, n int, lookup string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are picking the next %d tracks for a radio station that is playing right now on the user's speaker.\n\n", n)
 	fmt.Fprintf(&b, "Station: %s\nBrief: %s\n", s.Name, s.Brief)
@@ -56,10 +58,16 @@ Ground your picks in the user's taste with the spindle CLI (read-only; flags go 
 - spindle find <words> --type track --json
 - spindle tag ls <tag> --type track --json
 - spindle sql "<read-only SELECT>" --json   (spindle schema lists tables)
-Library results carry a "uri". For a track outside the library, get its URI with
-  spindle resolve "Artist - Title" --json
-and use only "exact" or "close" matches. If resolve fails with exit code 75 (Spotify quota), pick library tracks only.
-Run nothing but spindle. Do not explain; answer only with the JSON.
+
+Pick the new music from your own knowledge of what fits the brief and their taste. Search the web when you are unsure a song exists, fits, or is by that artist, or to find something recent; keep searches few, since every one costs.
+
+Find each track's URI this way:
+
+`)
+	b.WriteString(lookup)
+	b.WriteString(`
+
+Use only spindle commands, web search and web fetch. Do not explain; answer only with the JSON.
 
 Answer with tracks in play order: uri (spotify:track:...), artist, title, and a short reason.
 `)

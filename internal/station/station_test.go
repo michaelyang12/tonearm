@@ -98,8 +98,8 @@ func TestFilter(t *testing.T) {
 
 func TestPromptMentionsWhatMatters(t *testing.T) {
 	s, _ := Parse([]byte(`{"name":"Haze","brief":"smoky trip-hop","seed_tracks":["x"],"rules":{"avoid_artists":["Moby"],"notes":"no live versions"}}`))
-	p := Prompt(s, History{Pending: []string{"spotify:track:q"}, Used: 12}, 8)
-	for _, want := range []string{"next 8 tracks", "smoky trip-hop", "Moby", "no live versions", "spotify:track:q", "used 12", "spindle resolve", "exit code 75"} {
+	p := Prompt(s, History{Pending: []string{"spotify:track:q"}, Used: 12}, 8, "LOOKUP-GUIDE")
+	for _, want := range []string{"next 8 tracks", "smoky trip-hop", "Moby", "no live versions", "spotify:track:q", "used 12", "LOOKUP-GUIDE", "web search"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
@@ -148,7 +148,7 @@ func TestRunnerPassesSandboxFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(out)
-	for _, want := range []string{"--json-schema", "--max-budget-usd\n0.25", "--model\nhaiku", "--tools\nBash", "--strict-mcp-config", "--no-session-persistence", "Bash(spindle resolve:*)"} {
+	for _, want := range []string{"--json-schema", "--max-budget-usd\n0.25", "--model\nhaiku", "--tools\nBash,WebSearch,WebFetch", "--strict-mcp-config", "--no-session-persistence", "Bash(spindle resolve:*)", "\nWebSearch\n", "\nWebFetch\n"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("args lack %q:\n%s", want, args)
 		}

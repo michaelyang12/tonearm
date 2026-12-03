@@ -401,7 +401,7 @@ func (a *app) stationPreviewCmd() *cobra.Command {
 				return err
 			}
 			r := station.Runner{Claude: bin, Model: cfg.Model(), BudgetUSD: cfg.RefillBudget(), Dir: a.paths.DataDir + "/refill", Env: os.Environ()}
-			res, err := r.Run(c.Context(), station.Prompt(spec, station.History{}, station.RefillSize))
+			res, err := r.Run(c.Context(), station.Prompt(spec, station.History{}, station.RefillSize, a.docs.TrackLookup))
 			if err != nil {
 				return withFix(fmt.Errorf("refill preview failed ($%.2f spent): %w", res.CostUSD, err), "", "", exitError)
 			}

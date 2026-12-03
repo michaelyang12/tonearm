@@ -1,9 +1,10 @@
 # Using tonearm
 
 tonearm plays music through Spotify Soloist, a headless Spotify Connect
-device on this machine, and keeps radio stations going. spindle supplies
-the music data (`spindle help agents`); you supply the judgment; tonearm
-plays it. `tonearm help agents` prints this file.
+device on this machine, and keeps radio stations going. You choose the
+music: from the user's library through spindle (`spindle help agents` covers
+its commands), and from your own knowledge and the web for anything new.
+tonearm plays it. `tonearm help agents` prints this file.
 
 ## Ask the user first
 
@@ -35,9 +36,33 @@ user asked for music.
 - Playing takes over from whatever device the user was listening on. That
   is what they asked for; mention it if they seemed to be listening
   elsewhere (`tonearm now` shows "on this device: no").
-- spindle's Spotify quota is small and shared. `spindle resolve` spends it
-  for tracks outside the library; when it exits 75, pick library tracks
-  (they already carry a `uri`) and say why.
+- Pass tonearm track URIs, not names: find them as "Finding a track" says.
+  `tonearm play "Artist - Title"` is for people typing at a terminal; it
+  goes through `spindle resolve`, which can spend Spotify quota on a track
+  the library already has.
+
+## Finding a track
+
+Turn each song into a `spotify:track:<id>` URI, cheapest way first.
+
+1. The user's library, local and free:
+   `spindle find <title words> --type track --json`. Search the title
+   alone; add a word of the artist's name only when `total` is more than
+   `shown`. Check that the row's artist is the one you mean: its `artists`
+   names (older spindle puts them at the start of `detail`, "Artist /
+   Album"). Use the row's `uri`.
+2. The web, for songs outside the library: search for the artist and title
+   with "open.spotify.com/track". The link ends in the track's 22-character
+   ID: `https://open.spotify.com/track/<id>`. Before using it, fetch
+   `https://open.spotify.com/oembed?url=https://open.spotify.com/track/<id>`;
+   its `title` must be the song you meant (it does not name the artist).
+   The URI is `spotify:track:<id>`.
+3. Last resort: `spindle resolve "Artist - Title" --json`. It checks the
+   library, then searches Spotify, which spends the small quota every
+   spindle command shares. Use only `exact` or `close` matches. On exit 75,
+   skip the song.
+
+Never guess an ID: a song you cannot find this way is left out.
 
 ## Playbook: set up
 
@@ -58,7 +83,7 @@ user asked for music.
 
 ## Playbook: play something specific
 
-- A song: `tonearm play "Artist - Title"` (resolved through spindle) or
+- A song: find its URI ("Finding a track"), then
   `tonearm play spotify:track:<id>`.
 - One of their playlists or albums: `tonearm play --playlist "<name>"`,
   `tonearm play --album "<name>"`. Add `--shuffle` when asked. An
@@ -76,22 +101,41 @@ For "play something hazy", "something to cook to":
    `spindle find <words> --type track --json`,
    `spindle top tracks --range short --json`.
 2. Pick 5 to 10 tracks that fit, sequenced (gentle start, no two by the
-   same artist in a row). Add new music only if they want it, through
-   `spindle resolve "Artist - Title" --json` (exact or close matches).
+   same artist in a row). Mix in new music from your own knowledge if they
+   want it, and find each URI as "Finding a track" says.
 3. `tonearm play <uri> <uri> ...`, then tell them what is playing and why
    in a line or two.
 
 For anything open-ended or longer than half an hour, start a station
 instead.
 
+## Playbook: discover
+
+For "find me something new", "more like this", "who sounds like X":
+
+1. Read their taste: `spindle profile` (including "Your notes") and
+   `spindle top artists --range medium --json`.
+2. Pick candidates from your own knowledge of the music, and search the web
+   for what you know less well: new releases, a scene, an artist's recent
+   work, who an artist is often compared with.
+3. Drop what they already have: `spindle find <artist> --type artist --json`
+   finds artists in their library.
+4. Present a short list, each with why it fits (the artists or notes of
+   theirs it follows from, what the web said). Say where a claim came from;
+   never claim to have listened.
+5. To hear them, find a track or two per artist ("Finding a track") and
+   `tonearm play` them, or start a station with the brief. To keep them, offer
+   a spindle playlist (spindle's "Build a playlist" playbook).
+
 ## Playbook: start a station
 
 A station plays seed tracks you choose, then refills itself: when fewer
 than 3 queued tracks remain, the daemon runs a headless `claude -p` that
-may only run read-only spindle commands and resolve, and queues 8 more.
+may run read-only spindle commands and `spindle resolve`, search the web
+and fetch pages, finds tracks as "Finding a track" says, and queues 8 more.
 
 1. Pin down the brief: mood, energy, context, how much new music.
-2. Choose 10 to 15 seed tracks with spindle, as in "play a vibe".
+2. Choose 10 to 15 seed tracks, as in "play a vibe".
 3. Write the spec to `~/.local/share/tonearm/stations/<name>.json`
    (create the folder):
 
@@ -151,6 +195,9 @@ station.
 - Mirror spindle's conventions (~/Source/spindle): command-first argv,
   JSON envelopes, exit codes, embedded docs. Every `tonearm ...` command
   in README.md, AGENTS.md and SKILL.md must parse (docs_test.go).
+- "Finding a track" above is also the refill prompt's lookup guide
+  (`cli.NewDocs` cuts it out of this file): keep it self-contained, and
+  keep its heading, or refills lose it (docs_test.go checks).
 - tonearm never opens spindle's database; it runs the spindle CLI.
 - Never commit a Soloist binary (Spotify forbids redistributing it) or an
   API key.

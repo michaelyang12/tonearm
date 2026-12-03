@@ -108,9 +108,12 @@ tonearm station stop                            # stop refilling; what's queued 
 
 When fewer than 3 queued tracks remain, the daemon runs one `claude -p` with
 the brief, the station's plays so far (completed or skipped) and what is
-already queued. That run may only use read-only spindle commands and
-`spindle resolve`, has no MCP servers, no project settings and a
-per-call budget. It answers with 8 tracks in a JSON schema; tonearm drops
+already queued. That run may only use read-only spindle commands,
+`spindle resolve`, web search and web fetch; it picks new music from its
+own knowledge and the web, and finds each track's URI as AGENTS.md's
+"Finding a track" says (library first, then the web, `spindle resolve`
+last). It has no MCP servers, no project settings and a per-call
+budget. It answers with 8 tracks in a JSON schema; tonearm drops
 repeats, avoided artists and artists played too recently, then queues the
 rest.
 

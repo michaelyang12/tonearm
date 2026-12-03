@@ -17,9 +17,15 @@ import (
 // ErrNoClaude means the claude CLI is not installed.
 var ErrNoClaude = errors.New("claude CLI not found (station refills need Claude Code)")
 
-// AllowedSpindle are the only commands a refill may run: spindle's local,
-// read-only ones and resolve.
-var AllowedSpindle = []string{
+// RefillTools are the only built-in tools a refill has: Bash for spindle,
+// and the web for picking new music and finding its track IDs.
+const RefillTools = "Bash,WebSearch,WebFetch"
+
+// AllowedTools are what a refill may use without asking (it cannot ask,
+// so anything else is refused): spindle's local, read-only commands and
+// resolve, web search, and fetching any page. Nothing here changes the
+// user's library, so what a fetched page says can at worst skew picks.
+var AllowedTools = []string{
 	"Bash(spindle profile:*)",
 	"Bash(spindle top:*)",
 	"Bash(spindle find:*)",
@@ -28,6 +34,8 @@ var AllowedSpindle = []string{
 	"Bash(spindle sql:*)",
 	"Bash(spindle schema:*)",
 	"Bash(spindle resolve:*)",
+	"WebSearch",
+	"WebFetch",
 }
 
 // Runner runs one refill through a headless, sandboxed claude -p.
@@ -67,12 +75,12 @@ func (r Runner) args(prompt string) []string {
 		"--json-schema", RefillSchema,
 		"--model", r.Model,
 		"--max-budget-usd", strconv.FormatFloat(r.BudgetUSD, 'f', 2, 64),
-		"--tools", "Bash",
+		"--tools", RefillTools,
 		"--strict-mcp-config",
 		"--setting-sources", "project",
 		"--no-session-persistence",
 		"--allowedTools",
-	}, AllowedSpindle...)
+	}, AllowedTools...)
 }
 
 type claudeResult struct {

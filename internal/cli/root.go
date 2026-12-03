@@ -37,10 +37,14 @@ type app struct {
 	docs Docs
 }
 
-// Docs are the agent instructions built into the binary.
+// Docs are the agent instructions built into the binary. Build them with
+// NewDocs.
 type Docs struct {
 	Agents string
 	Skill  string
+	// TrackLookup is AGENTS.md's "Finding a track" section, which station
+	// refill prompts include.
+	TrackLookup string
 }
 
 // Execute runs the CLI and returns the process exit code.

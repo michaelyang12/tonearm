@@ -37,6 +37,10 @@ type Daemon struct {
 	Logf   func(format string, args ...any)
 	Now    func() time.Time
 
+	// TrackLookup is AGENTS.md's "Finding a track" section; every refill
+	// prompt carries it.
+	TrackLookup string
+
 	// Refill and Queue default to claude -p and the running Soloist; tests
 	// replace them.
 	Refill RefillFunc
