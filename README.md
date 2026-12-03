@@ -71,8 +71,8 @@ To run without systemd, use `tonearm daemon` in a terminal instead of
 ## Usage
 
 ```sh
-tonearm play "kerala bonobo"                    # your library first, any word order
-tonearm play "Bonobo - Kerala"                  # outside it: "artist - title", via spindle resolve
+tonearm play "kerala bonobo"                    # your library (spindle find), any word order
+tonearm play "a song you don't have yet"        # not in it: a headless Claude searches the web
 tonearm play spotify:album:<id>
 tonearm play --playlist "Sunday Slow" --shuffle # one of your playlists, by name
 tonearm play <uri> <uri> <uri>                  # first plays, the rest are queued

@@ -13,6 +13,11 @@ picking music, also follow `spindle help agents`.
 Start with `tonearm doctor`. Write flags after the command
 (`tonearm now --json`).
 
+Prefer track URIs. When you pass a song by name to `tonearm play` or
+`tonearm queue add`, pass only its title words and, if needed, the artist's
+name: no "by", "feat.", bracketed parts, version suffixes, quotes or emoji.
+spindle needs every word to match.
+
 Never without the user's OK: `tonearm service install`,
 `tonearm service uninstall`, `tonearm config set`, `tonearm config unset`,
 or a station with `--budget` above 2 or `--hours` above 4. Never read or

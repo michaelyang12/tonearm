@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/michaelyang12/tonearm/internal/spindle"
@@ -14,8 +15,12 @@ type trackRow struct {
 	URI     string `json:"uri"`
 	Name    string `json:"name"`
 	Artists []struct {
+		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"artists"`
+	// Exact is spindle's verdict that the row's title, or artist and title,
+	// is what was asked for. tonearm never compares names itself.
+	Exact bool `json:"exact"`
 }
 
 func (r trackRow) artist() string {
@@ -26,66 +31,56 @@ func (r trackRow) artist() string {
 	return strings.Join(names, ", ")
 }
 
+func (r trackRow) artistIDs() []string {
+	ids := make([]string, len(r.Artists))
+	for i, a := range r.Artists {
+		ids[i] = a.ID
+	}
+	return ids
+}
+
 type trackFindResult struct {
 	Items []trackRow `json:"items"`
 	Total int        `json:"total"`
 }
 
-// queryWords splits what someone typed for a song into search words, in any
-// order; a lone "-" (from "artist - title") is not a word.
-func queryWords(query string) []string {
-	var words []string
-	for _, w := range strings.Fields(query) {
-		if w != "-" {
-			words = append(words, w)
-		}
-	}
-	return words
-}
-
-// findLibraryTrack looks a song up in the user's library with spindle find,
-// which is local and spends no Spotify quota. found is false when nothing in
-// the library matches; several matches with no clear winner are an error
+// findLibraryTrack hands what was typed, unchanged, to spindle find, which
+// is local and spends no Spotify quota. found is false when nothing in the
+// library matches; several matches with no single exact song are an error
 // listing them, rather than a guess.
 func (a *app) findLibraryTrack(ctx context.Context, query string) (uri string, found bool, err error) {
-	words := queryWords(query)
-	if len(words) == 0 {
-		return "", false, nil
-	}
 	sp, err := a.spindle()
 	if err != nil {
 		return "", false, err
 	}
 	var res trackFindResult
-	args := append(append([]string{"find"}, words...), "--type", "track")
-	if err := sp.JSON(ctx, &res, args...); err != nil {
+	if err := sp.JSON(ctx, &res, "find", query, "--type", "track"); err != nil {
 		var se *spindle.Error
 		if errors.As(err, &se) && se.ExitCode == exitNotFound {
 			return "", false, nil
 		}
 		return "", false, err
 	}
-	if row, ok := clearMatch(query, res); ok {
-		return row.URI, true, nil
-	}
 	if len(res.Items) == 0 {
 		return "", false, nil
+	}
+	if row, ok := pickLibraryTrack(res); ok {
+		return row.URI, true, nil
 	}
 	return "", false, ambiguousTrack(query, res)
 }
 
-// clearMatch picks the track a query means: the only match, or the only
-// song (one title by one artist, possibly saved more than once) whose title,
-// or artist and title in either order, is exactly what was typed.
-func clearMatch(query string, res trackFindResult) (trackRow, bool) {
+// pickLibraryTrack takes the only match, or the one song spindle marked
+// exact (a song saved more than once is still one song: same title, same
+// artists). find ranks by how much the user likes each track, so the first
+// copy is their favorite.
+func pickLibraryTrack(res trackFindResult) (trackRow, bool) {
 	if len(res.Items) == 1 && res.Total <= 1 {
 		return res.Items[0], true
 	}
-	typed := fold(strings.Join(queryWords(query), " "))
 	var exact []trackRow
 	for _, r := range res.Items {
-		name, artist := fold(r.Name), fold(r.artist())
-		if typed == name || typed == artist+" "+name || typed == name+" "+artist {
+		if r.Exact {
 			exact = append(exact, r)
 		}
 	}
@@ -93,12 +88,10 @@ func clearMatch(query string, res trackFindResult) (trackRow, bool) {
 		return trackRow{}, false
 	}
 	for _, r := range exact[1:] {
-		if fold(r.Name) != fold(exact[0].Name) || fold(r.artist()) != fold(exact[0].artist()) {
+		if r.Name != exact[0].Name || !slices.Equal(r.artistIDs(), exact[0].artistIDs()) {
 			return trackRow{}, false
 		}
 	}
-	// find ranks by how much the user likes each track: take their favorite
-	// copy of the song.
 	return exact[0], true
 }
 
@@ -116,28 +109,5 @@ func ambiguousTrack(query string, res trackFindResult) error {
 		more = fmt.Sprintf("; %d more", res.Total-len(names))
 	}
 	return withFix(fmt.Errorf("%q matches more than one track in your library: %s%s", query, strings.Join(names, "; "), more),
-		"tonearm play <one of the URIs>", "add the artist's name, or pass the URI", exitNotFound)
-}
-
-// readAs says how spindle resolve reads a query, so a swapped
-// "title - artist" is plain to see.
-func readAs(query string) string {
-	artist, title, ok := strings.Cut(query, " - ")
-	if !ok {
-		return ""
-	}
-	return fmt.Sprintf("read as %q by %q", strings.TrimSpace(title), strings.TrimSpace(artist))
-}
-
-func fold(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-
-// readAsAll is readAs for each query, for errors about a whole batch.
-func readAsAll(queries []string) string {
-	parts := make([]string, 0, len(queries))
-	for _, q := range queries {
-		if r := readAs(q); r != "" {
-			parts = append(parts, fmt.Sprintf("%q %s", q, r))
-		}
-	}
-	return strings.Join(parts, "; ")
+		"tonearm play <one of the URIs>", "add words from the title or the artist's name, or pass the URI", exitNotFound)
 }

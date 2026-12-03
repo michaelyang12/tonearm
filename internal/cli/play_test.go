@@ -23,16 +23,6 @@ func TestPlayPlaysFirstAndQueuesRest(t *testing.T) {
 	}
 }
 
-func TestPlayRefusesWeakMatches(t *testing.T) {
-	e := newCLI(t)
-	fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.fakeSpindle(findJSON(), `echo '{"items":[{"query":"X - Y","best":{"uri":"`+trackURI("w")+`","name":"Z","artists":"Q","quality":"weak"}}],"remaining":[]}'`)
-	ej := e.fail(exitNotFound, "play", "X - Y")
-	if !strings.Contains(ej.Error, "weak match") {
-		t.Errorf("got %+v", ej)
-	}
-}
-
 func TestPlayPlaylistByName(t *testing.T) {
 	e := newCLI(t)
 	s := fakesoloist.Start(t, e.paths.SoloistDataDir())

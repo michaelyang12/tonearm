@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,102 +10,131 @@ import (
 	"github.com/michaelyang12/tonearm/internal/fakesoloist"
 )
 
-// fakeSpindle answers find and resolve differently; resolve exits 99 when
-// a test says it must not be reached. Any call without a trailing --json
-// fails: tonearm must never read spindle's tables.
-func (e *cliEnv) fakeSpindle(find, resolve string) {
+// fakeSpindle answers find with find; any other spindle command fails.
+// Every call must end in --json: tonearm never reads spindle's tables.
+// The arguments of the last call are saved to e.bin/spindle.args.
+func (e *cliEnv) fakeSpindle(find string) {
 	e.t.Helper()
-	if resolve == "" {
-		resolve = `echo "resolve must not be called" >&2; exit 99`
-	}
-	e.script("spindle", `for a; do last=$a; done
+	e.script("spindle", `printf '%s\n' "$@" > "${0%/*}/spindle.args"
+for a; do last=$a; done
 [ "$last" = --json ] || { echo "spindle called without --json: $*" >&2; exit 97; }
 case "$1" in
 find) `+find+` ;;
-resolve) `+resolve+` ;;
-*) exit 98 ;;
+*) echo "unexpected spindle $1" >&2; exit 98 ;;
 esac`)
 }
 
+// fakeClaude prints body as claude -p's output; a body of "" makes any
+// call fail, for tests where the library must answer.
+func (e *cliEnv) fakeClaude(body string) {
+	e.t.Helper()
+	if body == "" {
+		body = `echo "claude must not be called" >&2; exit 99`
+	}
+	e.script("claude", body)
+}
+
 func findJSON(rows ...string) string {
-	return `echo '{"items":[` + strings.Join(rows, ",") + `],"total":` + strconv.Itoa(len(rows)) + `,"shown":` + strconv.Itoa(len(rows)) + `}'`
+	n := strconv.Itoa(len(rows))
+	return `echo '{"items":[` + strings.Join(rows, ",") + `],"total":` + n + `,"shown":` + n + `}'`
 }
 
-func row(uri, name, artist string) string {
-	return `{"type":"track","uri":"` + uri + `","name":"` + name + `","artists":[{"id":"x","name":"` + artist + `"}]}`
+func row(uri, name, artistID string, exact bool) string {
+	return `{"type":"track","uri":"` + uri + `","name":"` + name + `","artists":[{"id":"` + artistID + `","name":"Artist ` + artistID + `"}],"exact":` + strconv.FormatBool(exact) + `}`
 }
 
-func TestPlayFindsLibraryTrackInAnyWordOrder(t *testing.T) {
+func lookupAnswer(uri string) string {
+	return `echo '{"type":"result","subtype":"success","total_cost_usd":0.04,"structured_output":{"tracks":[{"uri":"` + uri + `","artist":"Monsune","title":"Blissed","reason":"web"}]}}'`
+}
+
+func TestPlayPassesTheTextToSpindleUnchanged(t *testing.T) {
 	e := newCLI(t)
 	s := fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.fakeSpindle(findJSON(row(trackURI("b"), "Blissed", "Monsune")), "")
+	e.fakeSpindle(findJSON(row(trackURI("b"), "Blissed", "m", false)))
+	e.fakeClaude("")
 	e.ok("play", "blissed - monsune")
+	args, _ := os.ReadFile(filepath.Join(e.bin, "spindle.args"))
+	if got, want := string(args), "find\nblissed - monsune\n--type\ntrack\n--json\n"; got != want {
+		t.Errorf("spindle args = %q, want %q", got, want)
+	}
 	if got := s.Commands(); len(got) != 1 || got[0] != "play "+trackURI("b") {
 		t.Errorf("commands = %v", got)
 	}
 }
 
-func TestPlayTakesTheExactSongAmongSeveral(t *testing.T) {
+func TestPlayTakesTheSongSpindleMarksExact(t *testing.T) {
 	e := newCLI(t)
 	s := fakesoloist.Start(t, e.paths.SoloistDataDir())
 	e.fakeSpindle(findJSON(
-		row(trackURI("l"), "Kerala (Live)", "Bonobo"),
-		row(trackURI("k"), "Kerala", "Bonobo"),
-		row(trackURI("s"), "Kerala", "Bonobo"), // the same song saved twice
-	), "")
+		row(trackURI("l"), "Kerala (Live)", "b", false),
+		row(trackURI("k"), "Kerala", "b", true),
+		row(trackURI("s"), "Kerala", "b", true), // the same song saved twice
+	))
+	e.fakeClaude("")
 	e.ok("play", "Bonobo - Kerala")
 	if got := s.Commands(); len(got) != 1 || got[0] != "play "+trackURI("k") {
 		t.Errorf("commands = %v", got)
 	}
 }
 
-func TestPlayListsAmbiguousLibraryMatches(t *testing.T) {
+func TestPlayListsMatchesWithNoSingleExactSong(t *testing.T) {
+	for name, rows := range map[string][]string{
+		"none exact":             {row(trackURI("a"), "Home", "a", false), row(trackURI("c"), "Home", "c", false)},
+		"two exact songs":        {row(trackURI("a"), "Home", "a", true), row(trackURI("c"), "Home", "c", true)},
+		"older spindle, no flag": {`{"type":"track","uri":"` + trackURI("a") + `","name":"Home"}`, `{"type":"track","uri":"` + trackURI("c") + `","name":"Home"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCLI(t)
+			fakesoloist.Start(t, e.paths.SoloistDataDir())
+			e.fakeSpindle(findJSON(rows...))
+			e.fakeClaude("")
+			ej := e.fail(exitNotFound, "play", "home")
+			if !strings.Contains(ej.Error, trackURI("a")) || !strings.Contains(ej.Error, trackURI("c")) {
+				t.Errorf("got %+v", ej)
+			}
+		})
+	}
+}
+
+func TestPlayAsksClaudeForSongsOutsideTheLibrary(t *testing.T) {
 	e := newCLI(t)
-	fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.fakeSpindle(findJSON(row(trackURI("a"), "Home", "Artist A"), row(trackURI("c"), "Home", "Artist C")), "")
-	ej := e.fail(exitNotFound, "play", "home")
-	for _, want := range []string{"Home by Artist A", "Home by Artist C", trackURI("a")} {
-		if !strings.Contains(ej.Error, want) {
-			t.Errorf("error lacks %q: %+v", want, ej)
+	s := fakesoloist.Start(t, e.paths.SoloistDataDir())
+	e.fakeSpindle(findJSON())
+	e.fakeClaude(`printf '%s\n' "$@" > "${0%/*}/claude.args"; ` + lookupAnswer(trackURI("w")))
+	e.ok("play", "sure monsune")
+	if got := s.Commands(); len(got) != 1 || got[0] != "play "+trackURI("w") {
+		t.Errorf("commands = %v", got)
+	}
+	args, _ := os.ReadFile(filepath.Join(e.bin, "claude.args"))
+	for _, want := range []string{`"sure monsune"`, "--tools\nBash,WebSearch,WebFetch", "--json-schema"} {
+		if !strings.Contains(string(args), want) {
+			t.Errorf("claude args lack %q:\n%s", want, args)
 		}
 	}
 }
 
-func TestPlayResolvesSongsOutsideTheLibrary(t *testing.T) {
-	e := newCLI(t)
-	s := fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.fakeSpindle(findJSON(),
-		`echo '{"items":[{"query":"Bonobo - Kerala","best":{"uri":"`+trackURI("k")+`","name":"Kerala","artists":"Bonobo","quality":"exact"}}],"remaining":[]}'`)
-	e.ok("play", "Bonobo - Kerala")
-	if got := s.Commands(); len(got) != 1 || got[0] != "play "+trackURI("k") {
-		t.Errorf("commands = %v", got)
+func TestPlayFailsWhenClaudeFindsNothingUsable(t *testing.T) {
+	for name, body := range map[string]string{
+		"no tracks": `echo '{"type":"result","subtype":"success","total_cost_usd":0.03,"structured_output":{"tracks":[]}}'`,
+		"not a URI": lookupAnswer("spotify:album:nope"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newCLI(t)
+			fakesoloist.Start(t, e.paths.SoloistDataDir())
+			e.fakeSpindle(findJSON())
+			e.fakeClaude(body)
+			ej := e.fail(exitNotFound, "play", "zzz nothing")
+			if !strings.Contains(ej.Error, "could not find") {
+				t.Errorf("got %+v", ej)
+			}
+		})
 	}
 }
 
-func TestPlayNameOutsideLibraryNeedsArtistTitle(t *testing.T) {
-	e := newCLI(t)
-	fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.fakeSpindle(findJSON(), "")
-	ej := e.fail(exitNotFound, "play", "some song")
-	if !strings.Contains(ej.Note, `"artist - title"`) {
-		t.Errorf("got %+v", ej)
-	}
-}
-
-func TestPlayResolveErrorSaysHowTheNameWasRead(t *testing.T) {
+func TestPlayRefusesAnEmptyName(t *testing.T) {
 	e := newCLI(t)
 	fakesoloist.Start(t, e.paths.SoloistDataDir())
-	e.fakeSpindle(findJSON(),
-		`echo '{"error":"not calling Spotify until later","fix":"spindle resolve --force","exit_code":75}' >&2; exit 75`)
-	ej := e.fail(exitTryLater, "play", "blissed - monsune")
-	if !strings.Contains(ej.Error, `read as "monsune" by "blissed"`) {
-		t.Errorf("got %+v", ej)
-	}
-}
-
-func TestClearMatchSingleRowWins(t *testing.T) {
-	res := trackFindResult{Items: []trackRow{{URI: "u", Name: "Anything"}}, Total: 1}
-	if r, ok := clearMatch("whatever", res); !ok || r.URI != "u" {
-		t.Errorf("clearMatch = %+v, %v", r, ok)
-	}
+	e.fakeSpindle(findJSON())
+	e.fakeClaude("")
+	e.fail(exitUsage, "play", "  ")
 }

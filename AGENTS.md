@@ -36,9 +36,15 @@ user asked for music.
 - Playing takes over from whatever device the user was listening on. That
   is what they asked for; mention it if they seemed to be listening
   elsewhere (`tonearm now` shows "on this device: no").
-- Pass tonearm track URIs, not names: find them as "Finding a track" says.
-  `tonearm play <song>` by name is for people typing at a terminal: it
-  tries the library, then `spindle resolve`, and cannot search the web.
+- Prefer track URIs: find them as "Finding a track" says. When you pass a
+  song by name instead (`tonearm play` or `tonearm queue add`), tonearm hands
+  the text unchanged to `spindle find`, where every word must appear in the
+  track's title, artist or album. So clean it first: only the title's words
+  and, if needed, the artist's name, as one argument. Leave out "by",
+  "song", "feat." credits, bracketed parts, " - Remastered" style suffixes,
+  quotes and emoji; keep the names' own spelling. A name the library lacks
+  goes to a headless Claude that searches the web: a few cents and up to a
+  minute or two.
 
 ## Finding a track
 
@@ -47,9 +53,9 @@ Turn each song into a `spotify:track:<id>` URI, cheapest way first.
 1. The user's library, local and free:
    `spindle find <title words> --type track --json`. Search the title
    alone; add a word of the artist's name only when `total` is more than
-   `shown`. Check that the row's artist is the one you mean: its `artists`
-   names (older spindle puts them at the start of `detail`, "Artist /
-   Album"). Use the row's `uri`.
+   `shown`. A row with `"exact": true` is the song asked for (spindle
+   compares the title, or artist and title, for you); otherwise check that
+   the row's `artists` names are the artist you mean. Use the row's `uri`.
 2. The web, for songs outside the library: search for the artist and title
    with "open.spotify.com/track". The link ends in the track's 22-character
    ID: `https://open.spotify.com/track/<id>`. Before using it, fetch

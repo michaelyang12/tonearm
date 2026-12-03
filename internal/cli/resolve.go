@@ -39,61 +39,6 @@ func uriKind(uri string) string {
 	return parts[1]
 }
 
-type resolveResult struct {
-	Items []struct {
-		Query string `json:"query"`
-		Best  *struct {
-			URI     string `json:"uri"`
-			Name    string `json:"name"`
-			Artists string `json:"artists"` // spindle joins credits with ", "
-			Quality string `json:"quality"`
-		} `json:"best"`
-	} `json:"items"`
-	Remaining []string `json:"remaining"`
-}
-
-// resolveTracks turns "artist - title" queries into track URIs through
-// spindle resolve. Weak matches are refused: they are often another song.
-func (a *app) resolveTracks(ctx context.Context, queries []string) ([]string, error) {
-	sp, err := a.spindle()
-	if err != nil {
-		return nil, err
-	}
-	var res resolveResult
-	if err := sp.JSON(ctx, &res, append([]string{"resolve"}, queries...)...); err != nil {
-		var se *spindle.Error
-		if errors.As(err, &se) {
-			return nil, withFix(fmt.Errorf("%w; %s", err, readAsAll(queries)), se.Fix, se.Note, se.ExitCode)
-		}
-		return nil, err
-	}
-	byQuery := map[string]string{}
-	var problems []string
-	for _, it := range res.Items {
-		switch {
-		case it.Best == nil:
-			problems = append(problems, fmt.Sprintf("%q: no match (%s)", it.Query, readAs(it.Query)))
-		case it.Best.Quality == "weak":
-			problems = append(problems, fmt.Sprintf("%q: only a weak match (%s - %s; %s)", it.Query, it.Best.Artists, it.Best.Name, readAs(it.Query)))
-		default:
-			byQuery[it.Query] = it.Best.URI
-		}
-	}
-	for _, q := range res.Remaining {
-		problems = append(problems, fmt.Sprintf("%q: not resolved (spindle ran out of queries or Spotify quota)", q))
-	}
-	if len(problems) > 0 {
-		return nil, withFix(errors.New("could not resolve: "+strings.Join(problems, "; ")),
-			"spindle resolve "+shellQuote(queries[0])+" --json",
-			"write \"Artist - Title\" in that order, or pass a spotify:track: URI", exitNotFound)
-	}
-	uris := make([]string, 0, len(queries))
-	for _, q := range queries {
-		uris = append(uris, byQuery[q])
-	}
-	return uris, nil
-}
-
 type findResult struct {
 	Items []struct {
 		Type   string `json:"type"`

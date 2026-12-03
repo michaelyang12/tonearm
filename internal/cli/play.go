@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,17 +20,19 @@ func (a *app) playCmd() *cobra.Command {
 		Short: "Play a track, album, playlist or episode here; extra tracks are queued after it",
 		Long: `Plays the first item and queues the rest (queued items must be tracks).
 Items are Spotify URIs, open.spotify.com URLs, or songs by name. A name is
-looked up in your library first (spindle find: free, words in any order,
-"blissed monsune" works). A song outside your library must be written
-"artist - title", in that order: spindle resolve then searches Spotify,
-which spends its small shared quota. --playlist and --album look up one of
-yours by name.
+passed unchanged to spindle find, which looks in your library for free:
+every word must appear in a track's title, artist or album, in any order
+("blissed monsune" works). Several matches play only if spindle marks one
+song exact; otherwise they are listed. A song your library lacks goes to a
+headless Claude that searches the web and checks the ID (spindle resolve as
+a last resort): a few cents, up to refill_budget_usd, and up to a minute or
+two. --playlist and --album look up one of yours by name.
 With no arguments and no flags, resumes playback.
 
 Takes over playback from whatever device was playing.`,
 		Example: `  tonearm play spotify:track:6Ga9n1uOhK1T1F1oTeNFMw
-  tonearm play "Bonobo - Kerala" "Khruangbin - Maria También"
-  tonearm play "kerala bonobo"
+  tonearm play "kerala bonobo" "texas sun"
+  tonearm play "a song you don't have yet"
   tonearm play --playlist "Sunday Slow" --shuffle`,
 		RunE: func(c *cobra.Command, args []string) error {
 			ctx := c.Context()
@@ -97,45 +100,31 @@ func (a *app) playTargets(ctx context.Context, args []string, playlist, album st
 	return append(uris, resolved...), nil
 }
 
-// argsToURIs keeps URIs and URLs, finds names in the library (free, any word
-// order), and resolves what is left in one spindle resolve call, which can
-// spend Spotify quota.
+// argsToURIs keeps URIs and URLs as they are. Anything else is a song as
+// someone typed it: spindle find looks for it in the library (free), and
+// what the library lacks goes to a headless Claude (web search, then
+// spindle resolve), which costs a few cents. tonearm never rewrites the
+// text.
 func (a *app) argsToURIs(ctx context.Context, args []string) ([]string, error) {
 	out := make([]string, len(args))
-	var queries []string
-	var at []int
 	for i, arg := range args {
 		if u, ok := toURI(arg); ok {
 			out[i] = u
 			continue
 		}
+		if strings.TrimSpace(arg) == "" {
+			return nil, &cliError{err: errors.New("an empty song name"), fix: "tonearm play --help", code: exitUsage}
+		}
 		u, found, err := a.findLibraryTrack(ctx, arg)
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			out[i] = u
-			continue
-		}
-		if !strings.Contains(arg, " - ") {
-			return nil, &cliError{
-				err:  fmt.Errorf("no track in your library matches %q", arg),
-				fix:  `tonearm play "<artist> - <title>"`,
-				note: `for a song outside your library, write "artist - title" in that order, or pass a Spotify URI or link`,
-				code: exitNotFound,
+		if !found {
+			if u, err = a.lookupTrack(ctx, arg); err != nil {
+				return nil, err
 			}
 		}
-		queries = append(queries, arg)
-		at = append(at, i)
-	}
-	if len(queries) > 0 {
-		uris, err := a.resolveTracks(ctx, queries)
-		if err != nil {
-			return nil, err
-		}
-		for j, i := range at {
-			out[i] = uris[j]
-		}
+		out[i] = u
 	}
 	return out, nil
 }
